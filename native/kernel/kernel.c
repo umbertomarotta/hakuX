@@ -404,9 +404,9 @@ bool nc_kernel_init(NcKernel *k, NcVm *vm)
             k->data_va[e->ordinal] = NC_KERNEL_VA + K_DATA + e->ordinal * K_DATA_SLOT;
             /* XboxAlternateSignatureKeys is 16 keys of 16 bytes: in a slot it
              * ran into IdexChannelObject's queue (key 14 wasn't zero). In its
-             * own area every key a title signs saves with is the zero
-             * placeholder, which the hard disk screen re-signs imported saves
-             * to. */
+             * own area. Its keys are zero unless the app was given the
+             * console's MCPX and BIOS dumps (nc_kernel_set_cert_key), when
+             * they are the console's (ex.c set_signature_keys). */
             if (strcmp(e->name, "XboxAlternateSignatureKeys") == 0) {
                 k->data_va[e->ordinal] = NC_KERNEL_VA + K_DATA_BIG;
             }

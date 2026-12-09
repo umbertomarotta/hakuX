@@ -60,7 +60,7 @@ class MigrateViewModel(app: Application) : AndroidViewModel(app) {
   private fun load(): Phase {
     val app = getApplication<Application>()
     val found = PreviousVersion(app).find() ?: return Phase.Done(null)
-    // its dumps, kept as the console files (the keys its saves are re-signed with)
+    // its dumps, kept as the console files (the keys the core signs and checks its saves with)
     val console = ConsoleFiles(app)
     found.mcpx?.let { console.adopt(ConsoleFiles.Kind.MCPX, it) }
     found.flash?.let { console.adopt(ConsoleFiles.Kind.BIOS, it) }
@@ -87,7 +87,7 @@ class MigrateViewModel(app: Application) : AndroidViewModel(app) {
       val r = withContext(Dispatchers.IO) {
         runCatching {
           DiskImport.open(app, plan.image.file, plan.image.uri) { image ->
-            DiskImport.run(app, image, ConsoleFiles(app).resigner(), { d, t, w ->
+            DiskImport.run(app, image, null, { d, t, w ->
               _phase.update { (it as? Phase.Running)?.let { r -> Phase.Running(r.plan, d, t, w) } ?: it }
             }) {
               _phase.update { (it as? Phase.Running)?.let { r -> Phase.Running(r.plan, r.total, r.total, app.getString(R.string.hdd_resigning)) } ?: it }

@@ -10,10 +10,11 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * The console dumps a console's or xemu's data comes in with (SaveResigner): the MCPX boot ROM and the
- * BIOS (the certificate key) and that console's EEPROM (its HD key; xemu's eeprom.bin). Kept in the
- * app's storage (files/console) as the user picks them; the earlier core's copies (x1box, in the app's
- * external storage) are taken for those not set. The keys themselves are read when needed, never kept.
+ * The console dumps a console's or xemu's data comes in with: the MCPX boot ROM and the BIOS (the
+ * certificate key) and that console's EEPROM (its HD key; xemu's eeprom.bin). Kept in the app's storage
+ * (files/console) as the user picks them; the earlier core's copies (x1box, in the app's external
+ * storage) are taken for those not set. The core signs and checks every save with the keys they give
+ * (coreArgs); the keys themselves are read when needed, never kept.
  */
 class ConsoleFiles(private val context: Context) {
   enum class Kind(val file: String, val legacy: String, val sizes: LongRange) {
@@ -45,11 +46,23 @@ class ConsoleFiles(private val context: Context) {
     )
   }
 
-  /** The re-signer for that console's data to the native core's, or null when the dumps don't give both keys. */
-  fun resigner(): SaveResigner? {
-    val cert = ConsoleKeys.certKey(read(Kind.MCPX) ?: return null, read(Kind.BIOS) ?: return null) ?: return null
-    val hd = ConsoleKeys.hdKey(read(Kind.EEPROM) ?: return null) ?: return null
-    return SaveResigner(cert, hd, SaveResigner.nativeHdKey(HddStore(context).root))
+  /**
+   * The core's arguments for the keys the dumps give (native/core/options.h): the EEPROM, whose HD key the
+   * kernel then signs the saves locked to the console with (the file itself, never changed), and the
+   * certificate key its titles' save keys come from. The saves of that console, or of xemu with these
+   * files, check as they are: nothing re-signs them. Only the keys that read are passed.
+   */
+  fun coreArgs(): List<String> {
+    adoptLegacy()
+    val args = ArrayList<String>()
+    val eeprom = read(Kind.EEPROM)
+    if (eeprom != null && ConsoleKeys.hdKey(eeprom) != null) args += "eeprom=${file(Kind.EEPROM).absolutePath}"
+    val mcpx = read(Kind.MCPX)
+    val bios = read(Kind.BIOS)
+    if (mcpx != null && bios != null) {
+      ConsoleKeys.certKey(mcpx, bios)?.let { key -> args += "certkey=" + key.joinToString("") { "%02x".format(it) } }
+    }
+    return args
   }
 
   /** A dump picked by the user, kept in place of the one before. */

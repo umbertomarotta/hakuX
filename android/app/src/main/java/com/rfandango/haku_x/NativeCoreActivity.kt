@@ -44,6 +44,7 @@ import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.XboxDisc
+import com.rfandango.haku_x.data.hdd.ConsoleFiles
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.input.PadRouter
 import com.rfandango.haku_x.overlay.OverlayEditorBar
@@ -157,7 +158,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         exitGame()
         return
       }
-      nativeTakeTwinConsole()?.let(::showTwinConsole)
+      /* With the user's EEPROM the identity is theirs, and a new one is not made (native/kernel/ex.c). */
+      nativeTakeTwinConsole()?.let { if (!consoleEeprom) showTwinConsole(it) }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
   }
@@ -170,6 +172,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * so its saves stay valid), from the game's start, at once.
    */
   private var twinShown = false
+
+  /** The run's EEPROM is the user's own dump (getArguments). */
+  private var consoleEeprom = false
 
   private fun showTwinConsole(address: String) {
     if (twinShown) return
@@ -234,6 +239,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()?.let {
       args += "version=$it"
     }
+    /* The user's console files (MCPX, BIOS, EEPROM): the kernel signs and checks saves with their keys. */
+    val consoleArgs = ConsoleFiles(this).coreArgs()
+    consoleEeprom = consoleArgs.any { it.startsWith("eeprom=") }
+    args += consoleArgs
     /* The app's settings, under this game's overrides. */
     val settings = RunSettings(AppPrefs(this), gameOverrides())
     /* Every frame presented at once, no vblank wait: on by default. */

@@ -127,6 +127,27 @@ static const NvSetting k_nv[] = {
 static uint8_t g_eeprom[EEPROM_SIZE];
 static bool g_eeprom_ready;
 
+/* The console files the app was given (nc_kernel_set_console_eeprom,
+ * nc_kernel_set_cert_key): the user's own EEPROM, its keys the ones every
+ * save is signed and checked with, and the certificate key their titles'
+ * save keys come from. An EEPROM of the user's is never made over, given an
+ * identity or stored: the HD key stays what the dump says. */
+static char g_console_eeprom[512];
+static bool g_pinned;                   /* the image in use is that file's */
+static bool g_cert_key_set;
+static uint8_t g_cert_key[16];
+
+void nc_kernel_set_console_eeprom(const char *path)
+{
+    snprintf(g_console_eeprom, sizeof(g_console_eeprom), "%s", path ? path : "");
+}
+
+void nc_kernel_set_cert_key(const uint8_t key[16])
+{
+    memcpy(g_cert_key, key, sizeof(g_cert_key));
+    g_cert_key_set = true;
+}
+
 /* The app's video settings (nc_kernel_set_video). */
 static int64_t g_video_flags = -1;
 static int g_av_pack = NC_AV_PACK_HDTV;
@@ -336,6 +357,11 @@ static void eeprom_renew(void)
     if (access(p, F_OK) != 0) {
         return;
     }
+    if (g_pinned) {
+        unlink(p);
+        nc_log("hakuX-native", "ex: no new identity: the console's EEPROM is the one the app was given");
+        return;
+    }
     eeprom_reidentify();
     unlink(p);
     nc_log("hakuX-native", "ex: a new identity for the console, as the app asked (its HD key kept)");
@@ -344,6 +370,9 @@ static void eeprom_renew(void)
 /* The image, whole or not at all: a new file put in the old one's place. */
 static void eeprom_store(void)
 {
+    if (g_pinned) {
+        return;                         /* the user's dump stays as it is */
+    }
     char p[320], tmp[330];
     eeprom_path(p, sizeof(p));
     snprintf(tmp, sizeof(tmp), "%s.new", p);
@@ -359,13 +388,37 @@ static void eeprom_store(void)
     }
 }
 
+/* The app's console EEPROM, when it was given one: whole, and its encrypted
+ * section checking under a known EEPROM key (the HD key is in it). Anything
+ * else is not used, and the console keeps its own. */
+static bool eeprom_load_pinned(void)
+{
+    if (!g_console_eeprom[0]) {
+        return false;
+    }
+    FILE *in = fopen(g_console_eeprom, "rb");
+    const bool have = in && fread(g_eeprom, 1, sizeof(g_eeprom), in) == sizeof(g_eeprom);
+    if (in) {
+        fclose(in);
+    }
+    if (!have || !sec_decrypt()) {
+        nc_log("hakuX-native", "ex: %s is not a usable EEPROM dump: the console's own is used", g_console_eeprom);
+        return false;
+    }
+    g_sec_plain = false;
+    g_pinned = true;
+    nc_log("hakuX-native", "ex: the console's EEPROM is %s: its HD key signs the saves", g_console_eeprom);
+    return true;
+}
+
 static uint8_t *eeprom(NcKernel *k)
 {
     if (!g_eeprom_ready) {
         char p[320];
         eeprom_path(p, sizeof(p));
-        FILE *in = fopen(p, "rb");
-        const bool have = in && fread(g_eeprom, 1, sizeof(g_eeprom), in) == sizeof(g_eeprom);
+        const bool pinned = eeprom_load_pinned();
+        FILE *in = pinned ? NULL : fopen(p, "rb");
+        const bool have = pinned || (in && fread(g_eeprom, 1, sizeof(g_eeprom), in) == sizeof(g_eeprom));
         if (in) {
             fclose(in);
         }
@@ -377,11 +430,13 @@ static uint8_t *eeprom(NcKernel *k)
             eeprom_store();
             nc_log("hakuX-native", "ex: new console EEPROM in %s", p);
         } else {
-            g_sec_plain = !sec_decrypt();
-            if (g_sec_plain) {
-                memcpy(g_sec, g_eeprom, sizeof(g_sec));
+            if (!pinned) {
+                g_sec_plain = !sec_decrypt();
+                if (g_sec_plain) {
+                    memcpy(g_sec, g_eeprom, sizeof(g_sec));
+                }
+                eeprom_upgrade();
             }
-            eeprom_upgrade();
             eeprom_renew();
         }
         /* The regions follow the running title (a library mixes NTSC and
@@ -1039,6 +1094,38 @@ void nc_kernel_title_loaded(NcKernel *k, const NcDisc *disc, const NcDiscFile *x
     nc_kernel_set_hd_key(k);
 }
 
+/* XboxSignatureKey and XboxAlternateSignatureKeys, as the console's kernel
+ * makes them as it loads a title: HMAC-SHA1(certificate key, the key in the
+ * title's certificate)[0:16] for the title's own (certificate +0xC0) and for
+ * each of its 16 alternate title IDs' (+0xD0). XAPI signs and checks a
+ * title's saves with them (and XboxHDKey over that, for the saves locked to
+ * the console), so a save the console's own kernel signed checks here, and
+ * the other way round. Without the certificate key (the app was not given
+ * the MCPX and BIOS dumps) they stay zero. */
+static void set_signature_keys(NcKernel *k)
+{
+    if (!g_cert_key_set || !k->xbe_base) {
+        return;
+    }
+    const uint32_t cert = nc_vm_rd32(k->vm, k->xbe_base + 0x118);
+    const uint32_t sig = data_va(k, "XboxSignatureKey");
+    const uint32_t alt = data_va(k, "XboxAlternateSignatureKeys");
+    if (!cert || nc_vm_phys(k->vm, cert) == UINT32_MAX || nc_vm_phys(k->vm, cert + 0x1CF) == UINT32_MAX) {
+        return;
+    }
+    uint8_t d[20];
+    if (sig) {
+        nc_hmac_sha1(g_cert_key, sizeof(g_cert_key), nc_vm_host(k->vm, cert + 0xC0), 16, NULL, 0, d);
+        memcpy(nc_vm_host(k->vm, sig), d, 16);
+    }
+    if (alt) {
+        for (unsigned i = 0; i < 16; i++) {
+            nc_hmac_sha1(g_cert_key, sizeof(g_cert_key), nc_vm_host(k->vm, cert + 0xD0 + i * 16), 16, NULL, 0, d);
+            memcpy(nc_vm_host(k->vm, alt + i * 16), d, 16);
+        }
+    }
+}
+
 void nc_kernel_set_hd_key(NcKernel *k)
 {
     const uint32_t va = data_va(k, "XboxHDKey");
@@ -1046,6 +1133,7 @@ void nc_kernel_set_hd_key(NcKernel *k)
         const uint8_t *e = eeprom(k);
         memcpy(nc_vm_host(k->vm, va), g_sec_plain ? e + 0x36 : g_sec + 0x1C, 16);
     }
+    set_signature_keys(k);
 }
 
 void nc_ex_register(NcKernel *k)

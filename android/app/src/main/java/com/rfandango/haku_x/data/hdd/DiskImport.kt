@@ -7,9 +7,10 @@ import java.io.FileInputStream
 import java.io.RandomAccessFile
 
 /**
- * An Xbox disk image (xemu's qcow2 or a raw dump) brought into the native core's disk, its saves
- * re-signed for hakuX with the console files' keys (SaveResigner). The hard disk screen's import and
- * the first start after the update from the xemu-based release (PreviousVersion) both run it.
+ * An Xbox disk image (xemu's qcow2 or a raw dump) brought into the native core's disk. Its saves are
+ * not changed: the core signs and checks with the console files' keys (ConsoleFiles.coreArgs), the
+ * ones they were signed with. The hard disk screen's import and the first start after the update from
+ * the xemu-based release (PreviousVersion) both run it.
  */
 object DiskImport {
   class Outcome(val result: XboxHdd.Result, val resign: SaveResigner.Report?)
@@ -23,8 +24,8 @@ object DiskImport {
   }
 
   /**
-   * The image over the native core's disk; its saves re-signed with resigner's keys, or left as they are
-   * without one. resigning: called as the re-signing starts (it reads the library's discs: a while).
+   * The image over the native core's disk; its saves left as they are, or re-signed with resigner's keys
+   * (for the console files' keys the core doesn't use: none now, callers pass null). resigning: called as the re-signing starts (it reads the library's discs: a while).
    */
   fun run(context: Context, image: DiskImage, resigner: SaveResigner?, progress: XboxHdd.Progress,
           resigning: () -> Unit = {}): Outcome {

@@ -18,6 +18,11 @@
  *   lang=N           its language (XC_LANGUAGE: 1 English ... 9 Portuguese)
  *   clock=MS         its clock's distance from the phone's time
  *   tz=MINUTES       its time zone, east of UTC
+ *   eeprom=PATH      the user's EEPROM dump, the console's: its HD key signs
+ *                    the saves locked to it; never replaced or stored
+ *   certkey=HEX      the 16-byte certificate key of the user's BIOS (32 hex
+ *                    digits): XboxSignatureKey and the alternate keys come
+ *                    from it, as on the console, so its saves check as they are
  *   net=off|nat|lan|kai  its network (native/net/net.h); with it dns=,
  *                    lanport=, lanbcast=, lanpeers=, kai=
  *

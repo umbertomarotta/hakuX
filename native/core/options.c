@@ -10,6 +10,7 @@
 #include "native/net/net.h"
 #include "native/state/save.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,6 +69,21 @@ bool nc_option(NcOptions *o, const char *arg)
         nc_kernel_set_clock(strtoll(v, NULL, 10));  /* none: the phone's time */
     } else if ((v = value(arg, "tz="))) {
         nc_kernel_set_time_zone(atoi(v));           /* none: the phone's zone */
+    } else if ((v = value(arg, "eeprom="))) {
+        nc_kernel_set_console_eeprom(v);            /* the user's EEPROM dump: its HD key (ex.c) */
+    } else if ((v = value(arg, "certkey="))) {
+        uint8_t key[16];
+        bool ok = strlen(v) == 32;
+        for (unsigned i = 0; ok && i < 16; i++) {
+            unsigned b;
+            ok = sscanf(v + i * 2, "%2x", &b) == 1;
+            key[i] = (uint8_t)b;
+        }
+        if (ok) {
+            nc_kernel_set_cert_key(key);            /* the titles' save keys come from it (ex.c) */
+        } else {
+            nc_log("hakuX-app", "certkey: not 32 hex digits, ignored");
+        }
     } else {
         return false;
     }

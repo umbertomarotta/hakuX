@@ -421,7 +421,17 @@ void nc_kernel_title_loaded(NcKernel *k, const struct NcDisc *disc, const struct
  * own keeps these bytes as its HD key, and the app re-signs a console's
  * saves to it (SaveResigner). Set at each title's start, and after a state
  * load (the state holds its run's kernel memory). */
-void nc_kernel_set_hd_key(NcKernel *k);
+void nc_kernel_set_hd_key(NcKernel *k);   /* and the title's signature keys (next comment) */
+
+/* The user's own console files (the app's console files: native/core/options.h
+ * eeprom=, certkey=). The EEPROM dump becomes the console's: its HD key is
+ * XboxHDKey, and it is never replaced, given a new identity or stored. The
+ * certificate key (from the BIOS's 2BL) gives XboxSignatureKey and
+ * XboxAlternateSignatureKeys the values the console's kernel gives them, so a
+ * save signed by that console (or xemu with those files) checks as it is,
+ * and what the title signs checks there. Both before boot. */
+void nc_kernel_set_console_eeprom(const char *path);
+void nc_kernel_set_cert_key(const uint8_t key[16]);
 
 /* XLaunchNewImage: a title quick-reboots (HalReturnToFirmware 2) into another
  * XBE with a launch data page. The page goes to the file at nc_kernel_relaunch_file;

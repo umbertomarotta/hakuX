@@ -12,7 +12,6 @@ import com.rfandango.haku_x.data.hdd.ConsoleFiles
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.DiskImport
 import com.rfandango.haku_x.data.hdd.HddStore
-import com.rfandango.haku_x.data.hdd.LibraryKeys
 import com.rfandango.haku_x.data.hdd.SaveArchive
 import com.rfandango.haku_x.data.hdd.SaveResigner
 import com.rfandango.haku_x.data.hdd.XboxHdd
@@ -114,8 +113,9 @@ class HddViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   /**
-   * An Xbox disk image (raw or qcow2) at uri imported over the native core's disk, its saves re-signed
-   * for hakuX with the keys the console files give (the image's console: its EEPROM).
+   * An Xbox disk image (raw or qcow2) at uri imported over the native core's disk, its saves as they are:
+   * the core signs and checks with the keys the console files give (the image's console: its EEPROM,
+   * its BIOS), so they need no re-signing. The files have to be set first.
    */
   fun import(uri: Uri) {
     if (_job.value?.finished == false) return
@@ -125,9 +125,9 @@ class HddViewModel(app: Application) : AndroidViewModel(app) {
       var report: SaveResigner.Report? = null
       val r = withContext(Dispatchers.IO) {
         runCatching {
-          val resigner = console.resigner() ?: throw IOException(app.getString(R.string.hdd_console_needed))
+          if (!console.status().ready) throw IOException(app.getString(R.string.hdd_console_needed))
           val o = DiskImport.open(app, null, uri) { image ->
-            DiskImport.run(app, image, resigner, { d, t, w -> _job.update { it?.copy(done = d, total = t, what = w) } }) {
+            DiskImport.run(app, image, null, { d, t, w -> _job.update { it?.copy(done = d, total = t, what = w) } }) {
               _job.update { it?.copy(what = app.getString(R.string.hdd_resigning)) }
             }
           }
@@ -273,13 +273,8 @@ class HddViewModel(app: Application) : AndroidViewModel(app) {
         runCatching {
           val e = partition1()
           val res = app.contentResolver.openInputStream(s.uri)!!.use { SaveArchive.extract(it, e) }
-          // a console's or xemu's saves: re-signed for hakuX, the files written only
-          val rep = if (!s.foreign) null else console.resigner()?.let { rs ->
-            val ids = res.written.mapNotNull { f ->
-              f.relativeTo(e).path.replace('\\', '/').split('/').getOrNull(1)?.toLongOrNull(16)
-            }.toSet()
-            rs.resign(e, res.written, LibraryKeys.load(app, ids)::get)
-          }
+          // a console's or xemu's saves stay as they are: the core signs with that console's keys
+          val rep: SaveResigner.Report? = null
           res to rep
         }
       }
